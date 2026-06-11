@@ -1,0 +1,392 @@
+-- // Script Path: game:GetService("ReplicatedStorage").Modules.TradeModule
+
+-- https://lua.expert/
+local t = {}
+local Trade = game.ReplicatedStorage.Trade
+local Sync = require(game:GetService("ReplicatedStorage"):WaitForChild("Database"):WaitForChild("Sync"))
+local ProfileData = require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("ProfileData"))
+local InventoryModule = require(script.Parent.InventoryModule)
+local ItemModule = require(game.ReplicatedStorage.Modules.ItemModule)
+t.GUI = {}
+t.RequestsEnabled = true
+t.TradeInventory = nil
+function _G.NewTradeRequest() --[[ Line: 16 ]] end
+local v1 = nil
+local v2 = nil
+local function exitTrade() --[[ exitTrade | Line: 21 | Upvalues: v1 (ref), Trade (copy), t (copy) ]]
+	warn("Trade failed - " .. tostring(v1))
+	v1 = nil
+	Trade.DeclineTrade:FireServer()
+	t.GUI.TradeGUI.Enabled = false
+	t.TradeInventory = nil
+end
+function t.SendTradeRequest(p1) --[[ Line: 30 | Upvalues: Trade (copy), t (copy) ]]
+	if Trade.SendRequest:InvokeServer(game.Players[p1]) then
+		return
+	end
+	t.UpdateTradeRequestWindow("SendingRequest", {
+		Receiver = {
+			Name = p1
+		}
+	})
+end
+function t.UpdateTradeRequestWindow(p1, p2) --[[ Line: 38 | Upvalues: t (copy) ]]
+	local RequestFrame = t.GUI.RequestFrame
+	for k, v in pairs(RequestFrame:GetChildren()) do
+		v.Visible = v.Name == p1
+	end
+	RequestFrame.Visible = true
+	_G.NewTradeRequest(false)
+	if p1 == "SendingRequest" then
+		RequestFrame.SendingRequest.Username.Text = p2.Receiver.Name
+		return
+	end
+	if p1 == "ReceivingRequest" then
+		RequestFrame.ReceivingRequest.Username.Text = p2.Sender.Name
+		_G.NewTradeRequest(true)
+	else
+		RequestFrame.Visible = false
+	end
+end
+function t.ConnectRequestWindow() --[[ Line: 67 | Upvalues: t (copy), Trade (copy) ]]
+	t.GUI.RequestFrame.SendingRequest.Cancel.MouseButton1Click:connect(function() --[[ Line: 68 | Upvalues: t (ref), Trade (ref) ]]
+		t.GUI.RequestFrame.Visible = false
+		Trade.CancelRequest:FireServer()
+	end)
+	t.GUI.RequestFrame.ReceivingRequest.Accept.MouseButton1Click:connect(function() --[[ Line: 72 | Upvalues: t (ref), Trade (ref) ]]
+		t.GUI.RequestFrame.Visible = false
+		Trade.AcceptRequest:FireServer()
+		_G.NewTradeRequest(false)
+	end)
+	t.GUI.RequestFrame.ReceivingRequest.Decline.MouseButton1Click:connect(function() --[[ Line: 77 | Upvalues: t (ref), Trade (ref) ]]
+		t.GUI.RequestFrame.Visible = false
+		Trade.DeclineRequest:FireServer()
+		_G.NewTradeRequest(false)
+	end)
+end
+Trade.DeclineRequest.OnClientEvent:connect(function() --[[ Line: 86 | Upvalues: t (copy) ]]
+	t.UpdateTradeRequestWindow()
+	_G.NewTradeRequest(false)
+end)
+Trade.CancelRequest.OnClientEvent:Connect(function() --[[ Line: 90 | Upvalues: t (copy) ]]
+	t.UpdateTradeRequestWindow()
+end)
+Trade.RequestSent.OnClientEvent:Connect(function(p1) --[[ Line: 94 | Upvalues: t (copy) ]]
+	if not t.RequestsEnabled then
+		return
+	end
+	t.UpdateTradeRequestWindow("ReceivingRequest", {
+		Sender = {
+			Name = p1.Name
+		}
+	})
+end)
+local function OnClientInvoke(p1) --[[ OnClientInvoke | Line: 104 | Upvalues: t (copy) ]]
+	if not t.RequestsEnabled then
+		return t.RequestsEnabled
+	end
+	t.UpdateTradeRequestWindow("ReceivingRequest", {
+		Sender = {
+			Name = p1.Name
+		}
+	})
+	return t.RequestsEnabled
+end
+Trade.SendRequest.OnClientInvoke = OnClientInvoke
+local function GetTradePlayers(p1) --[[ GetTradePlayers | Line: 135 ]]
+	if p1.Player1.Player == game.Players.LocalPlayer then
+		return "Player1", "Player2"
+	end
+	if p1.Player2.Player == game.Players.LocalPlayer then
+		return "Player2", "Player1"
+	end
+end
+local t2 = {}
+local function ClearOfferFrame(p1) --[[ ClearOfferFrame | Line: 147 | Upvalues: t2 (copy) ]]
+	for k, v in pairs(p1:GetChildren()) do
+		if v:IsA("Frame") then
+			v.Visible = false
+			if t2[v] then
+				t2[v]:disconnect()
+			end
+		end
+	end
+end
+local function DisplayOffer(p1, p2) --[[ DisplayOffer | Line: 156 | Upvalues: Sync (copy), ItemModule (copy), t2 (copy), Trade (copy) ]]
+	for v1, v2 in p2 do
+		local v3 = v2[1] or v2.ItemID
+		local v5 = v2[3] or v2.ItemType
+		local t = {}
+		for v6, v7 in Sync[v5][v3] do
+			t[v6] = v7
+		end
+		t.DataType = v5
+		t.Amount = v2[2] or v2.Amount
+		local v8 = p1.Container["NewItem" .. v1]
+		ItemModule.DisplayItem(v8, t)
+		if t2[v8] then
+			t2[v8]:Disconnect()
+		end
+		t2[v8] = v8.Container.ActionButton.MouseButton1Click:Connect(function() --[[ Line: 176 | Upvalues: Trade (ref), v3 (copy), v5 (copy) ]]
+			Trade.RemoveOffer:FireServer(v3, v5)
+		end)
+		v8.Visible = true
+	end
+end
+local v3 = "Accept"
+function t.UpdateTrade(p1) --[[ Line: 187 | Upvalues: v1 (ref), Trade (copy), t (copy), ClearOfferFrame (copy), DisplayOffer (copy), v2 (ref), v3 (ref) ]]
+	local v12, v22
+	if p1.Player1.Player == game.Players.LocalPlayer then
+		v12 = "Player1"
+		v22 = "Player2"
+	elseif p1.Player2.Player == game.Players.LocalPlayer then
+		v12 = "Player2"
+		v22 = "Player1"
+	else
+		v12 = nil
+		v22 = nil
+	end
+	local Offer = p1[v12].Offer
+	local Offer_2 = p1[v22].Offer
+	local Player = p1[v22].Player
+	if not Player then
+		warn("Trade failed - " .. tostring(v1))
+		v1 = nil
+		Trade.DeclineTrade:FireServer()
+		t.GUI.TradeGUI.Enabled = false
+		t.TradeInventory = nil
+		return
+	end
+	local v4 = game.Players:FindFirstChild(Player.Name)
+	if not v4 then
+		warn("Trade failed - " .. tostring(v1))
+		v1 = nil
+		Trade.DeclineTrade:FireServer()
+		t.GUI.TradeGUI.Enabled = false
+		t.TradeInventory = nil
+		return
+	end
+	if v1 ~= v4.Name then
+		warn("Trade failed - " .. tostring(v1))
+		v1 = nil
+		Trade.DeclineTrade:FireServer()
+		t.GUI.TradeGUI.Enabled = false
+		t.TradeInventory = nil
+		return
+	end
+	ClearOfferFrame(t.GUI.YourOffer.Container)
+	ClearOfferFrame(t.GUI.TheirOffer.Container)
+	DisplayOffer(t.GUI.YourOffer, Offer)
+	DisplayOffer(t.GUI.TheirOffer, Offer_2)
+	v2 = p1.LastOffer
+	v3 = "Accept"
+	t.GUI.YourOffer.Accepted.Visible = false
+	t.GUI.TheirOffer.Accepted.Visible = false
+	t.GUI.TheirOffer.Username.Text = "(" .. v4.Name .. ")"
+	t.GUI.Actions.Accept.Confirm.Visible = false
+	t.GUI.Actions.Accept.Cancel.Visible = false
+	t.GUI.Actions.Accept.AddItem.Visible = if #Offer < 1 then if #Offer_2 < 1 then true else false else false
+	t.UpdateTradeInventory(p1)
+	t.ResetCooldown(if #Offer < 1 then #Offer_2 < 1 else false)
+end
+Trade.UpdateTrade.OnClientEvent:connect(t.UpdateTrade)
+local v4 = nil
+Trade.StartTrade.OnClientEvent:Connect(function(p1, p2) --[[ Line: 241 | Upvalues: v1 (ref), Trade (copy), t (copy), InventoryModule (copy), ProfileData (copy), v4 (ref) ]]
+	if v1 ~= nil then
+		warn("Trade failed - " .. tostring(v1))
+		v1 = nil
+		Trade.DeclineTrade:FireServer()
+		t.GUI.TradeGUI.Enabled = false
+		t.TradeInventory = nil
+		return
+	end
+	v1 = p2
+	for k, v in pairs({ "Weapons", "Pets" }) do
+		for k2, v2 in pairs(InventoryModule.CreateBlankTradeInventoryTable()[v]) do
+			t.GUI.TradeGUI.Container.Items.Main:FindFirstChild(v).Items.Container:FindFirstChild(k2).Container:ClearAllChildren()
+		end
+	end
+	t.TradeInventory = InventoryModule.GenerateInventory(t.GUI.TradeGUI.Container.Items, ProfileData, "Trading", t.GUI.ItemsLayout)
+	t.ConnectOfferButtons(t.TradeInventory)
+	t.UpdateTrade(p1)
+	t.GUI.TheirOffer.Username.Text = "(" .. p2 .. ")"
+	t.GUI.TradeGUI.Enabled = true
+	t.GUI.RequestFrame.Visible = false
+	local v2
+	if not v4 then
+		v2 = t.GUI.TradeGUI.Container.Items.Tabs.Search.Container.SearchText
+		v4 = v2:GetPropertyChangedSignal("Text"):connect(function() --[[ Line: 270 | Upvalues: v2 (copy), t (ref) ]]
+			local v22 = string.gsub(v2.Text, "S", "")
+			for k2, v in pairs(t.TradeInventory.Data) do
+				for k2_2, v4 in pairs(v.Current) do
+					v4.Frame.Visible = string.find(string.lower(v4.Name), string.lower(v22))
+					if v4.Frame.Parent.Parent:IsA("ScrollingFrame") then
+						v4.Frame.Parent.Parent.CanvasPosition = Vector2.new(0, 0)
+						continue
+					end
+					v4.Frame.Parent.Parent.Parent.Parent.CanvasPosition = Vector2.new(0, 0)
+				end
+			end
+		end)
+		return
+	end
+	v4:disconnect()
+	v2 = t.GUI.TradeGUI.Container.Items.Tabs.Search.Container.SearchText
+	v4 = v2:GetPropertyChangedSignal("Text"):connect(function() --[[ Line: 270 | Upvalues: v2 (copy), t (ref) ]]
+		local v22 = string.gsub(v2.Text, "S", "")
+		for k2, v in pairs(t.TradeInventory.Data) do
+			for k2_2, v4 in pairs(v.Current) do
+				v4.Frame.Visible = string.find(string.lower(v4.Name), string.lower(v22))
+				if v4.Frame.Parent.Parent:IsA("ScrollingFrame") then
+					v4.Frame.Parent.Parent.CanvasPosition = Vector2.new(0, 0)
+					continue
+				end
+				v4.Frame.Parent.Parent.Parent.Parent.CanvasPosition = Vector2.new(0, 0)
+			end
+		end
+	end)
+end)
+function t.UpdateTradeInventory(p1) --[[ Line: 290 | Upvalues: t (copy) ]]
+	local v1, v2
+	if p1.Player1.Player == game.Players.LocalPlayer then
+		v1 = "Player1"
+		v2 = "Player2"
+	elseif p1.Player2.Player == game.Players.LocalPlayer then
+		v1 = "Player2"
+		v2 = "Player1"
+	else
+		v1 = nil
+		v2 = nil
+	end
+	local Offer = p1[v1].Offer
+	local Offer_2 = p1[v2].Offer
+	for k, v in pairs(t.TradeInventory.Data) do
+		for k2, v3 in pairs(v) do
+			for k3, v4 in pairs(v3) do
+				local Frame = v4.Frame
+				local Amount = v4.Amount
+				for k4, v5 in pairs(Offer) do
+					local v42 = v5[2] or v5.Amount
+					if (v5[1] or v5.ItemID) == k3 and (v5[3] or v5.ItemType) == k then
+						Amount = Amount - v42
+					end
+				end
+				if Amount == 1 then
+					Frame.Container.Amount.Text = ""
+					Frame.Visible = true
+					continue
+				end
+				if Amount > 1 then
+					Frame.Container.Amount.Text = "x" .. Amount
+					Frame.Visible = true
+					continue
+				end
+				if Amount < 1 then
+					Frame.Visible = false
+				end
+			end
+		end
+	end
+end
+function t.ConnectOfferButtons(p1) --[[ Line: 328 | Upvalues: Trade (copy) ]]
+	for k, v in pairs(p1.Data) do
+		for k2, v2 in pairs(v) do
+			for k3, v3 in pairs(v2) do
+				local Frame = v3.Frame
+				if Frame then
+					Frame.Container.ActionButton.MouseButton1Click:Connect(function() --[[ Line: 334 | Upvalues: Trade (ref), k3 (copy), k (copy) ]]
+						Trade.OfferItem:FireServer(k3, k)
+					end)
+				end
+			end
+		end
+	end
+end
+local v5 = false
+local v6 = 6
+function t.ResetCooldown(p1) --[[ Line: 346 | Upvalues: t (copy), v6 (ref), v5 (ref) ]]
+	if p1 then
+		t.GUI.Actions.Accept.Cooldown.Visible = false
+		v6 = 0
+		v5 = false
+		return
+	end
+	t.GUI.Actions.Accept.Cooldown.Visible = true
+	v6 = 6
+	t.GUI.Actions.Accept.Cooldown.Title.Text = " Please wait (" .. v6 .. ") before accepting."
+	if v5 then
+		v6 = 6
+		return
+	end
+	t.GUI.Actions.Accept.Cooldown.Visible = true
+	v5 = true
+	repeat
+		wait(1)
+		v6 = v6 - 1
+		t.GUI.Actions.Accept.Cooldown.Title.Text = " Please wait (" .. v6 .. ") before accepting."
+	until v6 <= 0
+	v5 = false
+	t.GUI.Actions.Accept.Cooldown.Visible = false
+end
+local v7 = time()
+function t.ConnectActions() --[[ Line: 374 | Upvalues: t (copy), v6 (ref), v3 (ref), v7 (ref), Trade (copy), v2 (ref), v1 (ref) ]]
+	t.GUI.Actions.Accept.ActionButton.MouseButton1Click:connect(function() --[[ Line: 375 | Upvalues: v6 (ref), v3 (ref), v7 (ref), t (ref) ]]
+		if not (v6 <= 0) or v3 ~= "Accept" then
+			return
+		end
+		v3 = "Confirm"
+		v7 = time()
+		t.GUI.Actions.Accept.Confirm.Visible = true
+	end)
+	t.GUI.Actions.Accept.Confirm.ActionButton.MouseButton1Click:connect(function() --[[ Line: 385 | Upvalues: v6 (ref), v7 (ref), v3 (ref), t (ref), Trade (ref), v2 (ref) ]]
+		if not (v6 <= 0) or (not (time() - v7 >= 0.4) or v3 ~= "Confirm") then
+			return
+		end
+		v3 = "Waiting"
+		t.GUI.YourOffer.Accepted.Visible = true
+		t.GUI.Actions.Accept.Cancel.Visible = true
+		Trade.AcceptTrade:FireServer(game.PlaceId * 3, v2)
+	end)
+	t.GUI.Actions.Accept.Cancel.ActionButton.MouseButton1Click:connect(function() --[[ Line: 396 | Upvalues: Trade (ref) ]]
+		Trade.CancelAccept:FireServer()
+	end)
+	t.GUI.Actions.Decline.ActionButton.MouseButton1Click:connect(function() --[[ Line: 400 | Upvalues: v1 (ref), Trade (ref), t (ref) ]]
+		v1 = nil
+		Trade.DeclineTrade:FireServer()
+		t.GUI.TradeGUI.Enabled = false
+		t.TradeInventory = nil
+	end)
+	if not t.GUI.Actions:FindFirstChild("AddItems") then
+		return
+	end
+	t.GUI.Actions.AddItems.ActionButton.MouseButton1Click:connect(function() --[[ Line: 409 | Upvalues: t (ref) ]]
+		t.GUI.TradeGUI.Container.Items.Visible = true
+	end)
+	t.GUI.TradeGUI.Container.Items.Tabs.Close.ActionButton.MouseButton1Click:connect(function() --[[ Line: 412 | Upvalues: t (ref) ]]
+		t.GUI.TradeGUI.Container.Items.Visible = false
+	end)
+end
+local ItemPopupService = require(game:GetService("ReplicatedStorage"):WaitForChild("ClientServices"):WaitForChild("ItemPopupService"))
+Trade.AcceptTrade.OnClientEvent:Connect(function(p1, p2) --[[ Line: 421 | Upvalues: v1 (ref), t (copy), ItemPopupService (copy) ]]
+	if p1 then
+		v1 = nil
+		t.GUI.TradeGUI.Enabled = false
+		if not p2 then
+			return
+		end
+		for v12, v2 in p2 do
+			ItemPopupService:AddNewItem(v2[1], v2[3], v2[2])
+		end
+		return
+	end
+	t.GUI.TheirOffer.Accepted.Visible = true
+end)
+Trade.DeclineTrade.OnClientEvent:connect(function() --[[ Line: 439 | Upvalues: v1 (ref), t (copy) ]]
+	v1 = nil
+	t.GUI.TradeGUI.Enabled = false
+	t.TradeInventory = nil
+end)
+function t.ConnectTabButtons() --[[ Line: 445 | Upvalues: InventoryModule (copy), t (copy) ]]
+	InventoryModule.ConnectTabButtons(nil, nil, t.GUI.TradeGUI.Container.Items, t.GUI.TradeGUI.Container.Items.Main)
+end
+return t
